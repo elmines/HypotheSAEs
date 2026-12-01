@@ -7,6 +7,7 @@ import os
 import numpy as np
 from typing import List, Optional, Callable, Tuple
 from sklearn.linear_model import Lasso, LogisticRegression
+from cuml.linear_model import LogisticRegression as CuLogisticRegression
 from sklearn.preprocessing import StandardScaler
 from scipy.stats import pearsonr
 
@@ -81,6 +82,7 @@ def select_neurons_lasso(
     max_iter: int = 1000,
     verbose: bool = False,
     cache_dir: Optional[str] = None,
+    cuml: bool = False
 ) -> Tuple[List[int], List[float]]:
     """
     Select neurons using an L1-regularized linear model (LASSO), which produces sparse coefficient vectors.
@@ -98,6 +100,26 @@ def select_neurons_lasso(
     Returns:
         Indices of selected neurons and corresponding coefficients
     """
+
+    model_kwargs = dict(
+        l1_ratio=1.0,
+        max_iter=max_iter
+    )
+
+    if cuml:
+        assert classification, "cuml only supported for clasification tasks"
+        model_cls = CuLogisticRegression
+        # For Cuml, specifying an l1 ratio isn't enough to invoke
+        # the l1 penalty
+        model_kwargs.update(dict(
+            penalty='l1'
+        ))
+    else:
+        model_cls = LogisticRegression
+        model_kwargs.update(dict(
+            solver='liblinear'
+        ))
+
     cache_signature = _selection_cache_signature(
         activations,
         target,
@@ -119,17 +141,13 @@ def select_neurons_lasso(
     X_scaled = scaler.fit_transform(activations)
     
     if alpha is not None:
+        model_kwargs['C'] = 1/alpha
         if verbose:
             print(f"Using provided alpha: {alpha:.2e}")
             
         start_time = time.time()
         if classification:
-            model = LogisticRegression(
-                l1_ratio=1.0,
-                solver='liblinear',
-                C=1/alpha,
-                max_iter=max_iter
-            )
+            model = model_cls(**model_kwargs)
         else:
             model = Lasso(alpha=alpha, max_iter=max_iter)
         
@@ -152,12 +170,7 @@ def select_neurons_lasso(
             alpha = np.sqrt(alpha_low * alpha_high)
             
             if classification:
-                model = LogisticRegression(
-                    l1_ratio=1.0,
-                    solver='liblinear',
-                    C=1/alpha,
-                    max_iter=max_iter
-                )
+                model = model_cls(**model_kwargs, C=1/alpha)
             else:
                 model = Lasso(alpha=alpha, max_iter=max_iter)
             
@@ -408,6 +421,9 @@ def select_neurons(
     # Check if target is multi-class categorical. If so, throw an error.
     if classification and len(np.unique(target)) > 2:
         raise ValueError("classification=True, but the target variable has more than 2 classes. We currently do not support multi-class classification, but you can convert to a one-vs-rest binary classification.")
+
+    if method != 'lasso':
+        assert 'cuml' not in kwargs
 
     if method == "lasso":
         return select_neurons_lasso(
