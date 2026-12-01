@@ -142,14 +142,17 @@ def compute_hypothesis_separation_scores(
 def fit_sm(X: np.ndarray,
         y_true: np.ndarray,
         classification=True,
-        print_summary=False) -> RegressionResultsWrapper:
+        print_summary=False,
+        fit_kwargs=None) -> RegressionResultsWrapper:
+    if not fit_kwargs:
+        fit_kwargs = {}
     if classification:
         model = sm.Logit(y_true, X)
     else:
         model = sm.OLS(y_true, X)
     
     try:
-        results = model.fit()
+        results = model.fit(**fit_kwargs)
     except Exception as e:
         print(f"Error fitting model: {e}, trying OLS instead")
         model = sm.OLS(y_true, X)
@@ -165,6 +168,7 @@ def compute_ols_metrics(
     classification: bool = False,
     print_summary: bool = False,
     results: Optional[RegressionResultsWrapper] = None,
+    fit_kwargs = None
 ) -> Tuple[Dict[str, float], Dict[str, Tuple[float, float]]]:
     """
     Compute OLS/Logistic regression metrics for hypotheses.
@@ -180,7 +184,8 @@ def compute_ols_metrics(
         results = fit_sm(X,
                         y_true,
                         classification=classification,
-                        print_summary=print_summary)
+                        print_summary=print_summary,
+                        fit_kwargs=fit_kwargs)
     
     # Get metrics
     metrics = {}
@@ -211,7 +216,8 @@ def score_hypotheses(
     classification: bool = False,
     corrected_pval_threshold: float = 0.1,
     print_summary: bool = False,
-    predictor: Optional[RegressionResultsWrapper] = None
+    predictor: Optional[RegressionResultsWrapper] = None,
+    fit_kwargs = None,
 ) -> Tuple[Dict[str, float], pd.DataFrame, RegressionResultsWrapper]:
     """
     Evaluate hypotheses on real dataset.
@@ -225,7 +231,8 @@ def score_hypotheses(
         y_true=y_true,
         classification=classification,
         print_summary=print_summary,
-        results=predictor
+        results=predictor,
+        fit_kwargs=fit_kwargs
     )
     if predictor is None:
         predictor = new_predictor
