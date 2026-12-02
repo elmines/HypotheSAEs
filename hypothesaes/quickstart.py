@@ -15,6 +15,20 @@ from .annotate import annotate_texts_with_concepts
 from .evaluation import score_hypotheses
 BASE_DIR = Path(__file__).parent.parent
 
+# FIXME: Need to address AbsTopK here?
+def try_load_sae(checkpoint_dir: os.PathLike | None,
+                 M,
+                 K,
+                 matryoshka_prefix_lengths,
+                 overwrite_checkpoint: bool = False) -> SparseAutoencoder | None:
+    if not checkpoint_dir:
+        return
+    os.makedirs(checkpoint_dir, exist_ok=True)
+    checkpoint_name = get_sae_checkpoint_name(M, K, matryoshka_prefix_lengths)
+    checkpoint_path = os.path.join(checkpoint_dir, checkpoint_name)
+    if os.path.exists(checkpoint_path) and not overwrite_checkpoint:
+        return load_model(checkpoint_path)
+
 def train_sae(
     embeddings: Union[List, np.ndarray],
     M: int,
@@ -69,13 +83,9 @@ def train_sae(
     
     X = torch.tensor(embeddings, dtype=torch.float)
     X_val = torch.tensor(val_embeddings, dtype=torch.float) if val_embeddings is not None else None
-    
-    if checkpoint_dir is not None:
-        os.makedirs(checkpoint_dir, exist_ok=True)
-        checkpoint_name = get_sae_checkpoint_name(M, K, matryoshka_prefix_lengths)
-        checkpoint_path = os.path.join(checkpoint_dir, checkpoint_name)
-        if os.path.exists(checkpoint_path) and not overwrite_checkpoint:
-            return load_model(checkpoint_path)
+
+    if (sae := try_load_sae(checkpoint_dir, M, K, matryoshka_prefix_lengths, overwrite_checkpoint)):
+        return sae
     
     sae = SparseAutoencoder(
         input_dim=input_dim,
