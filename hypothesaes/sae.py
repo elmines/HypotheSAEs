@@ -31,6 +31,19 @@ def abs_topk(input: torch.Tensor, k: int, dim=-1):
     return top_signs * top_mags, top_inds
 
 
+class _TiedEncoder(nn.Module):
+    def __init__(self, decoder: nn.Linear) -> None:
+        super().__init__()
+        object.__setattr__(self, "_decoder", decoder)
+
+    @property
+    def weight(self) -> torch.Tensor:
+        return self._decoder.weight.T
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return F.linear(x, self.weight)
+
+
 class SepSae(nn.Module):
     """Two independent sparse autoencoders for two document collections.
 
@@ -333,6 +346,7 @@ class SparseAutoencoder(nn.Module):
         dead_neuron_threshold_steps: int = 256,
         prefix_lengths: Optional[List[int]] = None,
         use_batch_topk: bool = False,
+        tie: bool = False,
         device: str = "cuda" if torch.cuda.is_available() else "cpu",
     ) -> None:
         """Create a top-K sparse autoencoder.
@@ -360,6 +374,8 @@ class SparseAutoencoder(nn.Module):
             If given (e.g. `[16, 64]`), activates *Matryoshka* loss: the first
             prefix has 16 neurons, the second 64, etc.  If *None*, all
             M neurons are treated equally.
+        tie : bool, optional
+            Whether the encoder uses the transpose of the decoder weights.
         """
 
         super().__init__()
@@ -368,6 +384,7 @@ class SparseAutoencoder(nn.Module):
         self.m_total_neurons = m_total_neurons
         self.k_active_neurons = k_active_neurons
         self.use_batch_topk = use_batch_topk
+        self.tie = tie
 
         # Fallback defaults ---------------------------------------------------
         self.aux_k = (
@@ -388,8 +405,12 @@ class SparseAutoencoder(nn.Module):
             ), "Each prefix length must be greater than the previous one"
 
         # weight initialization --------------------------------------------------------------
-        self.encoder = nn.Linear(input_dim, m_total_neurons, bias=False)
         self.decoder = nn.Linear(m_total_neurons, input_dim, bias=False)
+        self.encoder = (
+            _TiedEncoder(self.decoder)
+            if tie
+            else nn.Linear(input_dim, m_total_neurons, bias=False)
+        )
 
         self.input_bias = nn.Parameter(torch.zeros(input_dim))
         self.neuron_bias = nn.Parameter(torch.zeros(m_total_neurons))
@@ -565,7 +586,8 @@ class SparseAutoencoder(nn.Module):
         self.input_bias.data = torch.median(data_sample, dim=0).values
         nn.init.xavier_uniform_(self.decoder.weight)
         self.normalize_decoder_()
-        self.encoder.weight.data = self.decoder.weight.t().clone()
+        if not self.tie:
+            self.encoder.weight.data = self.decoder.weight.t().clone()
         nn.init.zeros_(self.neuron_bias)
 
     @torch.no_grad()
@@ -588,6 +610,7 @@ class SparseAutoencoder(nn.Module):
             "dead_neuron_threshold_steps": self.dead_neuron_threshold_steps,
             "prefix_lengths": self.prefix_lengths,
             "use_batch_topk": self.use_batch_topk,
+            "tie": self.tie,
         }
         torch.save({"config": config, "state_dict": self.state_dict()}, save_path, pickle_module=pickle)
         print(f"Saved model to {save_path}")
