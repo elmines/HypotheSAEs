@@ -44,3 +44,44 @@ def test_sae_weights_are_untied_by_default():
     assert sae.encoder.weight.untyped_storage().data_ptr() != (
         sae.decoder.weight.untyped_storage().data_ptr()
     )
+
+
+def test_get_feature_bags_returns_decoder_vectors_for_topk_neurons():
+    sae = SparseAutoencoder(
+        input_dim=3,
+        m_total_neurons=4,
+        k_active_neurons=2,
+        device="cpu",
+    )
+    with torch.no_grad():
+        sae.encoder.weight.copy_(
+            torch.tensor(
+                [
+                    [1.0, 0.0, 0.0],
+                    [0.0, 2.0, 0.0],
+                    [0.0, 0.0, 3.0],
+                    [0.1, 0.1, 0.1],
+                ]
+            )
+        )
+        sae.decoder.weight.copy_(
+            torch.tensor(
+                [
+                    [10.0, 20.0, 30.0, 40.0],
+                    [11.0, 21.0, 31.0, 41.0],
+                    [12.0, 22.0, 32.0, 42.0],
+                ]
+            )
+        )
+
+    samples = torch.tensor([[1.0, 2.0, 3.0], [3.0, 1.0, 2.0]])
+    bags = sae.get_feature_bags(samples.tolist(), batch_size=1, show_progress=False)
+    expected = sae.decoder.weight.T[torch.tensor([[2, 1], [2, 0]])]
+
+    assert bags.shape == (2, 2, 3)
+    assert torch.equal(bags, expected)
+
+    activations = sae.get_activations(
+        samples.numpy(), batch_size=1, show_progress=False
+    )
+    assert activations.shape == (2, 4)

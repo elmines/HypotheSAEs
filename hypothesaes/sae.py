@@ -440,6 +440,46 @@ class SparseAutoencoder(nn.Module):
             return torch.sign(x) * F.relu(torch.abs(x))
         return F.relu(x)
 
+    @staticmethod
+    def _prepare_inputs(inputs) -> torch.Tensor:
+        if isinstance(inputs, list):
+            inputs = torch.tensor(inputs, dtype=torch.float)
+        elif isinstance(inputs, np.ndarray):
+            inputs = torch.from_numpy(inputs).float()
+        elif not isinstance(inputs, torch.Tensor):
+            raise TypeError("inputs must be a list, numpy array, or torch tensor")
+        return inputs.float()
+
+    def _iter_input_batches(self, inputs, batch_size: int, show_progress: bool, desc: str):
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
+        inputs = self._prepare_inputs(inputs)
+        starts = range(0, inputs.shape[0], batch_size)
+        iterator = tqdm(starts, desc=desc) if show_progress else starts
+        for start in iterator:
+            yield inputs[start : start + batch_size].to(self.device)
+
+    # TODO: use bias for this?
+    def get_feature_bags(self, inputs, batch_size=16384, show_progress=True) -> torch.Tensor:
+        """Return the decoder vectors for each input's top-K features."""
+        self.eval()
+        bags = []
+        with torch.no_grad():
+            for batch in self._iter_input_batches(
+                inputs, batch_size, show_progress,
+                f"Computing feature bags (batchsize={batch_size})",
+            ):
+                pre_act = self.encoder(batch - self.input_bias) + self.neuron_bias
+                _, neuron_indices = self.topk(
+                    pre_act, self.k_active_neurons, dim=-1
+                )
+                bags.append(self.decoder.weight.T[neuron_indices])
+
+        if not bags:
+            return torch.empty(
+                (0, self.k_active_neurons, self.input_dim), device=self.device
+            )
+        return torch.cat(bags, dim=0).cpu().numpy()
 
     # ---------------------------------------------------------------------
     # Forward pass (agnostic to Matryoshka configuration)
@@ -735,31 +775,18 @@ class SparseAutoencoder(nn.Module):
             Numpy array of activations
         """
         self.eval()
-
-        if isinstance(inputs, list):
-            inputs = torch.tensor(inputs, dtype=torch.float)
-        elif isinstance(inputs, np.ndarray):
-            inputs = torch.from_numpy(inputs).float()
-        elif not isinstance(inputs, torch.Tensor):
-            raise TypeError("inputs must be a list, numpy array, or torch tensor")
-        if not inputs.dtype == torch.float:
-            inputs = inputs.float()
-        
-        num_samples = inputs.shape[0]
         all_activations = []
         with torch.no_grad():
-            if show_progress:
-                iterator = tqdm(range(0, num_samples, batch_size), desc=f"Computing activations (batchsize={batch_size})")
-            else:
-                iterator = range(0, num_samples, batch_size)
-                
-            for i in iterator:
-                batch = inputs[i:i+batch_size]
-                batch = batch.to(self.device)
+            for batch in self._iter_input_batches(
+                inputs, batch_size, show_progress,
+                f"Computing activations (batchsize={batch_size})",
+            ):
                 _, info = self(batch)
                 batch_activations = info['activations']
                 all_activations.append(batch_activations.cpu())
-        
+
+        if not all_activations:
+            return np.empty((0, self.m_total_neurons), dtype=np.float32)
         return torch.cat(all_activations, dim=0).numpy()
 
 def get_multiple_sae_activations(sae_list: SparseAutoencoder | list[SparseAutoencoder], X, return_neuron_source_info=False, **kwargs):
