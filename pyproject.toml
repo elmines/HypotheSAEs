@@ -20,6 +20,7 @@ classifiers = [
 dependencies = [
     "accelerate>=1.15.0",
     "cuml-cu13==26.*",
+    "datasets>=5.2.0",
     "ipykernel>=7.3.0",
     "jmespath>=1.1.0",
     "jupyter>=1.1.1",

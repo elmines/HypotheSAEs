@@ -203,11 +203,11 @@ class WeightedPairwise(ClassifierMixin, torch.nn.Module, BaseEstimator):
         cuda_devices = list(range(torch.cuda.device_count())) if torch.cuda.is_available() else []
         with torch.random.fork_rng(devices=cuda_devices):
             torch.manual_seed(self.seed)
-            if self.pair_proj:
+            if self.pair_proj is not None:
                 self.pair_proj.reset_parameters()
-            if self.mono_proj:
+            if self.mono_proj is not None:
                 self.mono_proj.reset_parameters()
-            if self.bias:
+            if self.bias is not None:
                 torch.nn.init.zeros_(self.bias)
 
         generator = torch.Generator().manual_seed(self.seed)

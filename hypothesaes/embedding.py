@@ -223,7 +223,7 @@ def get_local_embeddings(
     
     # Setup cache
     text2embedding = load_embedding_cache(cache_name)
-    texts_to_embed = [text for text in texts if text not in text2embedding]
+    texts_to_embed = [text for text in tqdm(texts, desc='Checking cache hits...') if text not in text2embedding]
     
     if not texts_to_embed:
         if return_stacked:
