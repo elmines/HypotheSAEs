@@ -387,14 +387,16 @@ class SparseAutoencoder(nn.Module):
         multi_coef: float = 0.0,
         patience: int = 3,
         show_progress: bool = True,
-        clip_grad: float = 1.0
+        clip_grad: float = 1.0,
+        initialize_weights: bool = True,
     ) -> Dict:
         """Train the sparse autoencoder on input data."""
         train_loader = DataLoader(TensorDataset(X_train), batch_size=batch_size, shuffle=True)
         val_loader = DataLoader(TensorDataset(X_val), batch_size=batch_size) if X_val is not None else None
         
-        # Initialize from batch of data
-        self.initialize_weights_(X_train.to(self.device))
+        if initialize_weights:
+            # Initialize from batch of data
+            self.initialize_weights_(X_train.to(self.device))
         
         optimizer = torch.optim.Adam(self.parameters(), lr=learning_rate)
         

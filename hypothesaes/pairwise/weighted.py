@@ -230,15 +230,15 @@ class WeightedPairwise(ClassifierMixin, torch.nn.Module, BaseEstimator):
                 {"params": bias_params},
             ],
             lr=self.lr,
-            # weight_decay=self.weight_decay,
-            # decoupled_weight_decay=self.decoupled_weight_decay
+            weight_decay=self.weight_decay,
+            decoupled_weight_decay=self.decoupled_weight_decay
         )
-        optimizer._step_no = 0
-        def step_inc(o, args, kwargs):
-            o._step_no += 1
-        optimizer.register_step_post_hook(step_inc)
+        # optimizer._step_no = 0
+        # def step_inc(o, args, kwargs):
+        #     o._step_no += 1
+        # optimizer.register_step_post_hook(step_inc)
         # optimizer.register_step_post_hook(decoupled_l1)
-        optimizer.register_step_post_hook(self.decoupled_groupwise)
+        # optimizer.register_step_post_hook(self.decoupled_groupwise)
         self.train()
         for i in range(self.n_epochs):
             self._log(f"EPOCH {i}")
